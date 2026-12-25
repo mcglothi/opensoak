@@ -56,6 +56,8 @@ class HotTubEngine:
         self.weather_update_interval = 900 # Update weather every 15 minutes
 
     def start(self):
+        # Must happen before the control loop starts, or the pump would run first.
+        self._restore_master_shutdown()
         self.running = True
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -65,6 +67,21 @@ class HotTubEngine:
         if self.thread:
             self.thread.join()
         self.controller.cleanup()
+
+    def lock_for_master_shutdown(self):
+        # Lock first, so the control loop can't switch anything back on afterwards.
+        self.system_locked = True
+        self.safety_status = "STOP: MASTER SHUTDOWN"
+        self.controller.emergency_shutdown()
+
+    def _restore_master_shutdown(self):
+        db = SessionLocal()
+        try:
+            state = db.query(SystemState).first()
+            if state and state.master_shutdown:
+                self.lock_for_master_shutdown()
+        finally:
+            db.close()
 
     def reset_faults(self):
         self.flow_error_count = 0
@@ -148,6 +165,10 @@ class HotTubEngine:
 
     def _tick(self):
         if self.system_locked:
+            # A tick that was already running when the lock was set may have
+            # switched a relay back on after it, so check every time.
+            if any(self.controller.get_all_states().values()):
+                self.controller.emergency_shutdown()
             return
 
         db = SessionLocal()

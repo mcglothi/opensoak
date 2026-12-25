@@ -30,12 +30,17 @@ def get_db():
     finally:
         db.close()
 
+def require_not_shut_down(state):
+    if state and state.master_shutdown:
+        raise HTTPException(status_code=409, detail="Master Shutdown is on. Turn the system back on first.")
+
 @router.post("/")
 def update_control(update: ControlUpdate, db: Session = Depends(get_db)):
     state = db.query(SystemState).first()
     if not state:
         state = SystemState()
         db.add(state)
+    require_not_shut_down(state)
     
     if update.circ_pump is not None: state.circ_pump = update.circ_pump
     if update.heater is not None: state.heater = update.heater
@@ -54,6 +59,8 @@ def start_soak(soak: SoakStart, db: Session = Depends(get_db)):
     
     if not state or not settings:
         raise HTTPException(status_code=500, detail="System configuration missing")
+
+    require_not_shut_down(state)
 
     duration = soak.duration_minutes if soak.duration_minutes else settings.default_soak_duration
 
@@ -123,6 +130,7 @@ def trigger_schedule(schedule_id: int, db: Session = Depends(get_db)):
     if not sched:
         raise HTTPException(status_code=404, detail="Schedule not found")
     
+    require_not_shut_down(db.query(SystemState).first())
     hottub_scheduler.activate_schedule(sched, db)
     return {"status": "schedule triggered", "name": sched.name}
 
@@ -164,6 +172,7 @@ def adjust_soak_timer(adj: TimerAdjustment, db: Session = Depends(get_db)):
 
 @router.post("/reset-faults")
 def reset_faults(db: Session = Depends(get_db)):
+    require_not_shut_down(db.query(SystemState).first())
     hottub_engine.reset_faults()
     log = UsageLog(event="System Reset", details="Faults cleared by admin")
     db.add(log)
@@ -172,24 +181,40 @@ def reset_faults(db: Session = Depends(get_db)):
 
 @router.post("/master-shutdown")
 def master_shutdown(db: Session = Depends(get_db)):
+    # Switch everything off before touching the database.
+    hottub_engine.lock_for_master_shutdown()
+
     state = db.query(SystemState).first()
-    if state:
-        state.circ_pump = False
-        state.heater = False
-        state.jet_pump = False
-        state.light = False
-        state.ozone = False
-        db.commit()
-    
-    hottub_engine.controller.emergency_shutdown()
-    hottub_engine.system_locked = True
-    hottub_engine.safety_status = "STOP: MASTER SHUTDOWN"
+    if not state:
+        state = SystemState()
+        db.add(state)
+    state.master_shutdown = True
+    state.circ_pump = False
+    state.heater = False
+    state.jet_pump = False
+    state.light = False
+    state.ozone = False
+    state.manual_soak_active = False
+    state.manual_soak_expires = None
+    state.scheduled_session_active = False
+    state.scheduled_session_expires = None
     
     log = UsageLog(event="Master Shutdown", details="System emergency stop executed by admin")
     db.add(log)
     db.commit()
     
     return {"status": "all systems off and locked"}
+
+@router.post("/end-master-shutdown")
+def end_master_shutdown(db: Session = Depends(get_db)):
+    state = db.query(SystemState).first()
+    if not state or not state.master_shutdown:
+        raise HTTPException(status_code=409, detail="Master Shutdown is not on.")
+    state.master_shutdown = False
+    db.add(UsageLog(event="Master Shutdown Ended", details="System turned back on by admin"))
+    db.commit()
+    hottub_engine.reset_faults()
+    return {"status": "system on"}
 
 @router.post("/update-system")
 def update_system():

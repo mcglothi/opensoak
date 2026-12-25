@@ -74,6 +74,8 @@ class HotTubScheduler:
             day_of_week = str(now.weekday())
             
             state = db.query(SystemState).first()
+            if state and state.master_shutdown:
+                return
             schedules = db.query(Schedule).filter(Schedule.active == True).all()
             active_vacations = self.get_active_vacations(db, now)
             
@@ -108,7 +110,7 @@ class HotTubScheduler:
         state = db.query(SystemState).first()
         settings = db.query(Settings).first()
         
-        if not state or not settings:
+        if not state or not settings or state.master_shutdown:
             return
 
         # Calculate expiry for countdown

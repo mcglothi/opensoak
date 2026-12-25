@@ -465,6 +465,11 @@ function App() {
     try { await axios.post(`${apiBase}/control/master-shutdown`, {}, { headers: getAuthHeaders() }); fetchData(); } catch (err) { alert(err.message); }
   };
 
+  const endMasterShutdown = async () => {
+    if (!window.confirm("Turn the system back on?\n\nThe circulation pump starts right away. Only continue if the tub is full of water.")) return;
+    try { await axios.post(`${apiBase}/control/end-master-shutdown`, {}, { headers: getAuthHeaders() }); fetchData(); } catch (err) { alert(err.response?.data?.detail || err.message); }
+  };
+
   const updateLocation = async (loc) => {
     try { await axios.post(`${apiBase}/settings/`, { location: loc }, { headers: getAuthHeaders() }); fetchData(); } catch (err) { alert(err.message); }
   };
@@ -1000,7 +1005,11 @@ function App() {
                 <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Administrative</h3>
                 <ControlToggle label="Circ Pump" icon={<Droplets />} active={status && status.actual_relay_state && status.actual_relay_state.circ_pump} onToggle={(v) => toggleControl('circ_pump', v)} color="emerald" title="Toggle Circ Pump" />
                 <ControlToggle label="Ozone" icon={<Sparkles />} active={status && status.actual_relay_state && status.actual_relay_state.ozone} onToggle={(v) => toggleControl('ozone', v)} color="blue" title="Toggle Ozone" />
-                <button onClick={masterShutdown} className="w-full p-4 rounded-2xl border border-red-500/30 bg-red-500/10 text-red-500 font-black uppercase tracking-tighter hover:bg-red-500/20 transition-all backdrop-blur-xl active:scale-95 shadow-xl" title="Emergency stop">Master Shutdown</button>
+                {status?.desired_state?.master_shutdown ? (
+                  <button onClick={endMasterShutdown} className="w-full p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-black uppercase tracking-tighter hover:bg-emerald-500/20 transition-all backdrop-blur-xl active:scale-95 shadow-xl" title="Ends the master shutdown and starts the circulation pump">Turn System Back On</button>
+                ) : (
+                  <button onClick={masterShutdown} className="w-full p-4 rounded-2xl border border-red-500/30 bg-red-500/10 text-red-500 font-black uppercase tracking-tighter hover:bg-red-500/20 transition-all backdrop-blur-xl active:scale-95 shadow-xl" title="Emergency stop">Master Shutdown</button>
+                )}
               </div>
             )}
           </div>
