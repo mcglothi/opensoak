@@ -92,7 +92,11 @@ def _apply_schema_updates():
     inspector = inspect(engine)
     schedule_columns = {column["name"] for column in inspector.get_columns("schedules")}
 
+    state_columns = {column["name"] for column in inspector.get_columns("system_state")}
+
     with engine.begin() as connection:
+        if "master_shutdown" not in state_columns:
+            connection.execute(text("ALTER TABLE system_state ADD COLUMN master_shutdown BOOLEAN DEFAULT 0"))
         if "pause_until" not in schedule_columns:
             connection.execute(text("ALTER TABLE schedules ADD COLUMN pause_until DATETIME"))
         if "disable_during_vacations" not in schedule_columns:

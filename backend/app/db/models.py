@@ -91,6 +91,9 @@ class SystemState(Base):
     light = Column(Boolean, default=False)
     ozone = Column(Boolean, default=False)
     
+    # Master Shutdown: kept here so it survives a restart or power cut
+    master_shutdown = Column(Boolean, default=False)
+
     # Manual Soak
     manual_soak_active = Column(Boolean, default=False)
     manual_soak_expires = Column(DateTime(timezone=True), nullable=True)
